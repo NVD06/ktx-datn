@@ -19,11 +19,11 @@ import type { BillUtilitiesInput, CancelUtilityInput, UtilitySheetQuery } from '
  */
 
 /**
- * Phòng kèm các SV chia tiền của kỳ — hợp đồng ACTIVE bắt đầu trước khi hết tháng, kể
- * cả quá hạn mà chưa trả phòng — và số hóa đơn UTILITY kỳ này của từng người (> 0 là
- * phòng đã chốt). Không xử lý SV chuyển vào/ra giữa tháng (payment-flow.md).
+ * Phòng kèm các SV chia tiền của kỳ — hợp đồng ACTIVE bắt đầu và đã ký trước khi hết tháng,
+ * kể cả quá hạn mà chưa trả phòng. Không xử lý SV chuyển vào/ra giữa tháng (payment-flow.md).
  */
 function roomSelect(period: string) {
+  const monthEnd = nextMonthStartVN(period);
   return {
     id: true,
     code: true,
@@ -31,12 +31,27 @@ function roomSelect(period: string) {
     beds: {
       select: {
         contracts: {
-          where: { status: 'ACTIVE', startDate: { lt: nextMonthStartVN(period) } },
-          select: { id: true, _count: { select: { invoices: { where: { type: 'UTILITY', period } } } } },
+          where: { status: 'ACTIVE', startDate: { lt: monthEnd }, signedAt: { lt: monthEnd } },
+          select: { id: true },
         },
       },
     },
   } as const satisfies Prisma.RoomSelect;
+}
+
+/** Phòng của tòa đã chốt kỳ này, đã có SV trả tiền kỳ này, đã chốt kỳ sau — xét cả hóa đơn của SV đã trả phòng. */
+async function billedRooms(tx: Prisma.TransactionClient, buildingId: string, period: string) {
+  const invoices = await tx.invoice.findMany({
+    where: { type: 'UTILITY', period: { gte: period }, contract: { bed: { room: { buildingId } } } },
+    select: { period: true, status: true, contract: { select: { bed: { select: { roomId: true } } } } },
+  });
+  const roomsOf = (rows: typeof invoices) => new Set(rows.map((i) => i.contract.bed.roomId));
+  const current = invoices.filter((i) => i.period === period);
+  return {
+    billed: roomsOf(current),
+    paid: roomsOf(current.filter((i) => i.status === 'PAID')),
+    later: roomsOf(invoices.filter((i) => i.period > period)),
+  };
 }
 
 /** Dòng hóa đơn của một SV: số lượng của cả phòng, chia đều ở từng dòng rồi làm tròn. */
@@ -48,7 +63,7 @@ function meterItem(type: 'ELECTRIC' | 'WATER', oldIndex: number, newIndex: numbe
 /** Bảng chốt của một tòa trong một tháng — chỉ số mới lần chốt trước điền sẵn làm chỉ số cũ. */
 export async function sheet(user: AuthUser, { buildingId, period }: UtilitySheetQuery) {
   const { name } = await findBuildingInScope(user, buildingId);
-  const [rooms, history, current] = await Promise.all([
+  const [rooms, history, { billed, paid, later }] = await Promise.all([
     prisma.room.findMany({ where: { buildingId }, orderBy: [{ floor: 'asc' }, { code: 'asc' }], select: roomSelect(period) }),
     prisma.$queryRaw<{ roomId: string; electricOld: number; waterOld: number }[]>`
       SELECT DISTINCT ON (b."roomId") b."roomId",
@@ -60,41 +75,31 @@ export async function sheet(user: AuthUser, { buildingId, period }: UtilitySheet
       JOIN "Room" r ON r.id = b."roomId"
       WHERE i.type = 'UTILITY' AND i.period < ${period} AND r."buildingId" = ${buildingId}
       ORDER BY b."roomId", i.period DESC`,
-    prisma.invoice.findMany({
-      where: { type: 'UTILITY', period: { gte: period }, contract: { bed: { room: { buildingId } } } },
-      select: { period: true, status: true, contract: { select: { bed: { select: { roomId: true } } } } },
-    }),
+    billedRooms(prisma, buildingId, period),
   ]);
 
   const last = new Map(history.map(({ roomId, ...prefill }) => [roomId, prefill]));
-
-  // Lần chốt kỳ này có hủy được không — chỉ để giao diện ẩn nút Hủy, `cancel` vẫn tự kiểm tra lại.
-  const roomsOf = (rows: typeof current) => new Set(rows.map((i) => i.contract.bed.roomId));
-  const paid = roomsOf(current.filter((i) => i.period === period && i.status === 'PAID'));
-  const later = roomsOf(current.filter((i) => i.period > period));
 
   return {
     building: { id: buildingId, name },
     period,
     prices: { electric: ELECTRIC_PRICE, water: WATER_PRICE },
-    rooms: rooms.map(({ beds, ...room }) => {
-      const contracts = beds.flatMap((b) => b.contracts);
-      return {
-        ...room,
-        residents: contracts.length,
-        billed: contracts.some((c) => c._count.invoices > 0),
-        prefill: last.get(room.id) ?? null,
-        cancelBlock: paid.has(room.id) ? ('PAID' as const) : later.has(room.id) ? ('LATER_BILLED' as const) : null,
-      };
-    }),
+    rooms: rooms.map(({ beds, ...room }) => ({
+      ...room,
+      residents: beds.flatMap((b) => b.contracts).length,
+      billed: billed.has(room.id),
+      prefill: last.get(room.id) ?? null,
+      // Chỉ để giao diện khóa dòng, ẩn nút Hủy — `bill` và `cancel` vẫn tự kiểm tra lại.
+      cancelBlock: paid.has(room.id) ? ('PAID' as const) : later.has(room.id) ? ('LATER_BILLED' as const) : null,
+    })),
   };
 }
 
 /**
  * Chốt chỉ số, lập hóa đơn UTILITY trong một transaction: mỗi SV đang ở một hóa đơn,
- * 2 dòng ELECTRIC + WATER, đơn giá chép vào dòng (snapshot). Phòng đã chốt, phòng
- * trống, phòng không dùng gì thì bỏ qua và báo lại. Hai người cùng chốt một phòng thì
- * unique (contractId, type, period) chặn người sau — error-handler trả 409.
+ * 2 dòng ELECTRIC + WATER, đơn giá chép vào dòng (snapshot). Phòng đã chốt kỳ này hoặc
+ * kỳ sau, phòng trống, phòng không dùng gì thì bỏ qua và báo lại. Hai người cùng chốt một
+ * phòng thì unique (contractId, type, period) chặn người sau — error-handler trả 409.
  */
 export async function bill(user: AuthUser, { buildingId, period, readings }: BillUtilitiesInput) {
   await findBuildingInScope(user, buildingId);
@@ -109,7 +114,8 @@ export async function bill(user: AuthUser, { buildingId, period, readings }: Bil
     const unknown = readings.findIndex((r) => !rooms.has(r.roomId));
     if (unknown >= 0) throw ApiError.validation({ [`readings.${unknown}.roomId`]: ['Phòng không thuộc tòa này'] });
 
-    const skipped: { code: string; reason: 'BILLED' | 'EMPTY' | 'NO_USAGE' }[] = [];
+    const { billed, later } = await billedRooms(tx, buildingId, period);
+    const skipped: { code: string; reason: 'BILLED' | 'LATER_BILLED' | 'EMPTY' | 'NO_USAGE' }[] = [];
     const rows: { contractId: string; splitCount: number; items: ReturnType<typeof meterItem>[] }[] = [];
     for (const r of readings) {
       const room = rooms.get(r.roomId)!;
@@ -123,13 +129,15 @@ export async function bill(user: AuthUser, { buildingId, period, readings }: Bil
             ]
           : [];
       // Không dùng gì thì không lập hóa đơn 0 đồng bắt SV "thanh toán".
-      const reason = contracts.some((c) => c._count.invoices > 0)
+      const reason = billed.has(room.id)
         ? 'BILLED'
-        : n === 0
-          ? 'EMPTY'
-          : items.every((i) => i.amount === 0)
-            ? 'NO_USAGE'
-            : null;
+        : later.has(room.id)
+          ? 'LATER_BILLED'
+          : n === 0
+            ? 'EMPTY'
+            : items.every((i) => i.amount === 0)
+              ? 'NO_USAGE'
+              : null;
       if (reason) skipped.push({ code: room.code, reason });
       else rows.push(...contracts.map((c) => ({ contractId: c.id, splitCount: n, items })));
     }

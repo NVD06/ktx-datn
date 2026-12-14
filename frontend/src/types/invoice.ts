@@ -96,7 +96,7 @@ export interface UtilitySheet {
     billed: boolean
     /** Chỉ số mới của lần chốt trước — điền sẵn làm chỉ số cũ. */
     prefill: Partial<MeterReading> | null
-    /** Vì sao lần chốt kỳ này không hủy được — null: hủy được (khi `billed`). */
+    /** Vì sao lần chốt kỳ này không hủy được — null: hủy được (khi `billed`). LATER_BILLED: cũng không chốt được. */
     cancelBlock: 'PAID' | 'LATER_BILLED' | null
   }[]
 }
@@ -107,11 +107,11 @@ export interface BillUtilitiesInput {
   readings: (MeterReading & { roomId: string })[]
 }
 
-/** BILLED: kỳ này đã chốt · EMPTY: không còn SV ở · NO_USAGE: không dùng gì. */
+/** BILLED: kỳ này đã chốt · LATER_BILLED: đã chốt tháng sau · EMPTY: không còn SV ở · NO_USAGE: không dùng gì. */
 export interface BillUtilitiesResult {
   invoiceCount: number
   roomCount: number
-  skipped: { code: string; reason: 'BILLED' | 'EMPTY' | 'NO_USAGE' }[]
+  skipped: { code: string; reason: 'BILLED' | 'LATER_BILLED' | 'EMPTY' | 'NO_USAGE' }[]
 }
 
 export interface RemindInvoicesResult {

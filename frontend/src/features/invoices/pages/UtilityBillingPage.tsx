@@ -23,7 +23,12 @@ const FIELDS = [
   ['waterOld', 'Nước cũ'],
   ['waterNew', 'Nước mới'],
 ] as const
-const SKIP_TEXT = { BILLED: 'đã chốt trước đó', EMPTY: 'không còn sinh viên ở', NO_USAGE: 'không dùng điện nước' }
+const SKIP_TEXT = {
+  BILLED: 'đã chốt trước đó',
+  LATER_BILLED: 'đã chốt tháng sau',
+  EMPTY: 'không còn sinh viên ở',
+  NO_USAGE: 'không dùng điện nước',
+}
 const CANCEL_BLOCK_TEXT = { PAID: 'Đã có SV thanh toán', LATER_BILLED: 'Đã chốt tháng sau' }
 
 type Field = (typeof FIELDS)[number][0]
@@ -90,12 +95,13 @@ function ReadingTable({ sheet: { building, period, prices, rooms } }: { sheet: U
       const texts = FIELDS.map(([f]) => value(f))
       const numbers = texts.map(Number)
       const [electricOld = 0, electricNew = 0, waterOld = 0, waterNew = 0] = numbers
-      const filled = !room.billed && texts.every((t) => t !== '')
+      const locked = room.billed || !!room.cancelBlock
+      const filled = !locked && texts.every((t) => t !== '')
       const invalid =
         filled &&
         (numbers.some((x) => !Number.isInteger(x) || x < 0) || electricNew < electricOld || waterNew < waterOld)
       const reading = filled && !invalid ? { electricOld, electricNew, waterOld, waterNew } : null
-      return { room, value, invalid, reading }
+      return { room, value, locked, invalid, reading }
     })
   const ready = rows.filter((r) => r.reading)
   const emptyRooms = rooms.filter((room) => room.residents === 0 && !room.billed).map((room) => room.code)
@@ -151,22 +157,28 @@ function ReadingTable({ sheet: { building, period, prices, rooms } }: { sheet: U
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ room, value, invalid, reading }) => (
+              {rows.map(({ room, value, locked, invalid, reading }) => (
                 <TableRow key={room.id}>
                   <TableCell className="font-medium">
                     {room.code} <span className="text-muted-foreground text-xs">· tầng {room.floor}</span>
                   </TableCell>
                   <TableCell className="text-right">{room.residents}</TableCell>
-                  {room.billed ? (
+                  {locked ? (
                     <TableCell colSpan={5}>
                       <div className="flex items-center justify-end gap-3">
-                        <StatusBadge label="Đã lập hóa đơn" tone="success" />
+                        {room.billed ? (
+                          <StatusBadge label="Đã lập hóa đơn" tone="success" />
+                        ) : (
+                          <StatusBadge label="Chưa lập hóa đơn" tone="neutral" />
+                        )}
                         {room.cancelBlock ? (
                           <span className="text-muted-foreground text-xs">{CANCEL_BLOCK_TEXT[room.cancelBlock]}</span>
                         ) : (
-                          <Button variant="outline" size="sm" onClick={() => setCancelling(room)}>
-                            Hủy chốt
-                          </Button>
+                          room.residents > 0 && (
+                            <Button variant="outline" size="sm" onClick={() => setCancelling(room)}>
+                              Hủy chốt
+                            </Button>
+                          )
                         )}
                       </div>
                     </TableCell>

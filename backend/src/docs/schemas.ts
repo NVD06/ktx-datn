@@ -414,7 +414,8 @@ export const utilitySheetSchema = z
           .openapi({ description: 'Chỉ số mới của lần chốt trước — điền sẵn làm chỉ số cũ' }),
         cancelBlock: z.enum(['PAID', 'LATER_BILLED']).nullable().openapi({
           description:
-            'Vì sao lần chốt kỳ này không hủy được: PAID đã có SV thanh toán, LATER_BILLED đã chốt tháng sau. ' +
+            'Vì sao lần chốt kỳ này không hủy được: PAID đã có SV thanh toán, LATER_BILLED đã chốt tháng sau ' +
+            '(chưa `billed` thì cũng không chốt được). ' +
             'null: hủy được (nếu `billed`)',
         }),
       }),
@@ -426,7 +427,7 @@ export const billUtilitiesResultSchema = z
   .object({
     invoiceCount: z.int(),
     roomCount: z.int().openapi({ description: 'Số phòng đã lập hóa đơn' }),
-    skipped: z.array(z.object({ code: z.string(), reason: z.enum(['BILLED', 'EMPTY', 'NO_USAGE']) })),
+    skipped: z.array(z.object({ code: z.string(), reason: z.enum(['BILLED', 'LATER_BILLED', 'EMPTY', 'NO_USAGE']) })),
   })
   .openapi('BillUtilitiesResult');
 

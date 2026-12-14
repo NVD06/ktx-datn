@@ -54,7 +54,7 @@ invoiceRoutes.post(
     summary: 'Chốt chỉ số và lập hóa đơn điện nước (ADMIN, MANAGER)',
     description:
       'Mỗi SV đang ở một hóa đơn UTILITY (2 dòng ELECTRIC + WATER, chia đều). Phòng đã chốt (BILLED), ' +
-      'trống (EMPTY) hoặc không dùng gì (NO_USAGE) thì bỏ qua, trả về trong `skipped`.',
+      'đã chốt tháng sau (LATER_BILLED), trống (EMPTY) hoặc không dùng gì (NO_USAGE) thì bỏ qua, trả về trong `skipped`.',
     body: billUtilitiesSchema,
     status: 201,
     data: billUtilitiesResultSchema,
