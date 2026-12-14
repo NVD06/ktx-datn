@@ -151,6 +151,22 @@ describe('Chấm điểm vệ sinh (US-05.4, US-05.5)', () => {
     expect((await listMine(student)).map((r) => r.id)).toEqual([mine.id]);
   });
 
+  it('SV ký sau ngày bắt đầu kỳ ở: số SV, điểm và dấu của phòng chỉ tính từ ngày ký', async () => {
+    const student = await createStudent('MALE');
+    await createActiveContract(student, rooms[0]!.beds[0]!, { startDate: at('2026-07-01'), signedAt: at('2026-08-20') });
+    for (const day of ['2026-07-05', '2026-07-20', '2026-08-05', '2026-08-18', '2026-08-25', '2026-09-05'])
+      await prisma.hygieneRecord.create({
+        data: { roomId: rooms[0]!.id, checkDate: startOfDayVN(at(day)), score: 30, checkedById: manager.id },
+      });
+    const residents = async (day: string) =>
+      (await sheet(manager, { buildingId, checkDate: at(day) })).rooms.find((r) => r.id === rooms[0]!.id)?.residents;
+    expect([await residents('2026-08-18'), await residents('2026-08-20')]).toEqual([0, 1]);
+    expect((await listMine(student)).map((r) => r.checkDate)).toEqual(
+      ['2026-09-05', '2026-08-25'].map((day) => startOfDayVN(at(day))),
+    );
+    expect(await myMarks(student)).toEqual({ marks: 1 });
+  });
+
   it('mỗi kỳ nửa tháng dưới 60 điểm là một dấu trong hợp đồng, kỳ vào ở giữa chừng không tính; quá 5 dấu thì không ưu tiên', async () => {
     const student = await createStudent('MALE');
     const contract = await createActiveContract(student, rooms[0]!.beds[0]!, { startDate: at('2026-07-01') });

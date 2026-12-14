@@ -39,10 +39,12 @@ function checkDay(date: Date) {
   return day;
 }
 
-/** Hợp đồng có SV ở trong ngày `day`: đã tới ngày vào ở, chưa trả phòng trước ngày đó. */
+/** Hợp đồng có SV ở trong ngày `day`: đã tới ngày vào ở và đã ký, chưa trả phòng trước ngày đó. */
 function livingOn(day: Date): Prisma.ContractWhereInput {
+  const dayEnd = endOfDayVN(day);
   return {
-    startDate: { lte: endOfDayVN(day) },
+    startDate: { lte: dayEnd },
+    signedAt: { lte: dayEnd },
     OR: [{ status: 'ACTIVE' }, { status: 'TERMINATED', terminatedAt: { gte: day } }],
   };
 }
@@ -175,20 +177,23 @@ export function list(user: AuthUser, query: HygieneListQuery) {
 
 /**
  * Lịch sử điểm vệ sinh của SV: điểm của từng phòng mình đã ở, chỉ trong thời gian mình ở
- * đó — từ ngày vào ở tới lúc trả phòng (hợp đồng đang ở thì chưa có mốc cuối).
+ * đó — từ ngày vào ở (ký muộn thì từ ngày ký) tới lúc trả phòng (hợp đồng đang ở thì chưa có mốc cuối).
  */
 export async function listMine(user: AuthUser) {
   const contracts = await prisma.contract.findMany({
     where: { registration: { studentId: user.id }, status: { in: ['ACTIVE', 'TERMINATED'] } },
-    select: { startDate: true, terminatedAt: true, bed: { select: { roomId: true } } },
+    select: { startDate: true, signedAt: true, terminatedAt: true, bed: { select: { roomId: true } } },
   });
   if (contracts.length === 0) return [];
 
   return prisma.hygieneRecord.findMany({
     where: {
-      OR: contracts.map((c) => ({
-        roomId: c.bed.roomId,
-        checkDate: { gte: startOfDayVN(c.startDate), ...(c.terminatedAt ? { lte: c.terminatedAt } : {}) },
+      OR: contracts.map(({ startDate, signedAt, terminatedAt, bed }) => ({
+        roomId: bed.roomId,
+        checkDate: {
+          gte: startOfDayVN(signedAt && signedAt > startDate ? signedAt : startDate),
+          ...(terminatedAt ? { lte: terminatedAt } : {}),
+        },
       })),
     },
     orderBy: { checkDate: 'desc' },
@@ -196,7 +201,7 @@ export async function listMine(user: AuthUser) {
   });
 }
 
-const STAY = Prisma.sql`SELECT c.id, r."studentId", c."bedId", c."startDate", c."terminatedAt"
+const STAY = Prisma.sql`SELECT c.id, r."studentId", c."bedId", GREATEST(c."startDate", c."signedAt") AS "startDate", c."terminatedAt"
   FROM "Contract" c JOIN "Registration" r ON r.id = c."registrationId"
   WHERE c.status IN ('ACTIVE', 'TERMINATED')`;
 
