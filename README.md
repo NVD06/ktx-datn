@@ -24,7 +24,7 @@
 
 1. Cài Node.js ≥ 22.12 và PostgreSQL 17, tạo cơ sở dữ liệu `ktx`.
 2. Chép `backend/.env.example` thành `backend/.env`, điền `DATABASE_URL` và `AUTH_SECRET`.
-3. Chạy máy chủ: `cd backend && npm install && npx prisma migrate dev && npx prisma db seed && npm run dev`
+3. Chạy máy chủ: `cd backend && npm install && npx prisma migrate dev && npx prisma generate && npx prisma db seed && npm run dev`
 4. Chạy giao diện ở terminal khác: `cd frontend && npm install && npm run dev`
 5. Mở http://localhost:5173.
 
