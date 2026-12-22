@@ -61,7 +61,7 @@ export function SidebarContent({ homeTo, title, subtitle, items, collapsed = fal
           </Button>
         )}
       </div>
-      <nav className={cn('flex-1 space-y-1 overflow-x-hidden overflow-y-auto p-2', collapsed && '[scrollbar-width:none]')}>
+      <nav className="flex flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto p-2 [scrollbar-width:none]">
         {items.map(({ to, label, icon: Icon, badge }) => (
           <NavLink
             key={to}
@@ -72,7 +72,7 @@ export function SidebarContent({ homeTo, title, subtitle, items, collapsed = fal
             onClick={onNavigate}
             className={({ isActive }) =>
               cn(
-                'relative flex items-center gap-2 rounded-md py-2 text-sm whitespace-nowrap transition-colors',
+                'relative flex h-9 min-h-9 items-center gap-2 rounded-md text-sm md:min-h-6 whitespace-nowrap transition-colors',
                 collapsed ? 'justify-center' : 'px-3',
                 isActive
                   ? 'bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-primary border-l-2 font-medium'
