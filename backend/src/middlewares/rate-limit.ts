@@ -3,7 +3,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { LOGIN_IP_LIMIT, LOGIN_LIMIT, LOGIN_LIMIT_MINUTES } from '../config/constants.js';
 import { ApiError } from '../utils/api-error.js';
 
-const ipKey = (req: Request) => ipKeyGenerator(req.ip ?? '');
+const ipKey = (req: Request) => ipKeyGenerator(req.get('cf-connecting-ip') ?? req.ip ?? '');
 const loginKey = (req: Request) => {
   const email = (req.body as { email?: unknown } | undefined)?.email;
   return typeof email === 'string' ? `${email.toLowerCase().trim()}|${ipKey(req)}` : ipKey(req);
